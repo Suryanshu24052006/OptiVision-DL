@@ -1,0 +1,42 @@
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+.pytest_cache/
+
+# Node
+node_modules/
+
+# Databases
+*.db-wal
+*.db-shm
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Data and large artifacts (reproducible from scripts)
+data/*
+!data/README.md
+models/*
+models_*/
+!models/.gitkeep
+*.pt
+*.pth
+*.onnx
+results/gradcam/
+*.log
+
+# Personal notes (not published)
+notes/

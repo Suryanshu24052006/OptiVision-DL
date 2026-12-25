@@ -1,0 +1,6 @@
+data/
+results/
+models/*.pt
+models/model_fp*.onnx
+.venv/
+**/__pycache__

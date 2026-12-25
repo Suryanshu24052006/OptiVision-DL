@@ -5,6 +5,8 @@
 ![PyTorch](https://img.shields.io/badge/PyTorch-2.x-ee4c2c)
 ![ONNX Runtime](https://img.shields.io/badge/ONNX%20Runtime-Web%20%7C%20CPU-005ced)
 [![Live demo](https://img.shields.io/badge/demo-live-34d399)](https://suryanshu1000-optivision-dl.static.hf.space)
+[![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/Suryanshu24052006/OptiVision-DL)](https://github.com/Suryanshu24052006/OptiVision-DL/releases)
 
 **Chest X-ray pneumonia classifier, built for edge deployment.** EfficientNet-B0 is fine-tuned with mixed precision, checked with Grad-CAM, and exported to ONNX in FP32, FP16 and INT8. It runs **entirely in the browser** (ONNX Runtime Web) and as a CPU-only FastAPI service in Docker. **Test Macro-F1 0.891** on the official 624-image test set.
 
@@ -14,6 +16,14 @@
 
 > Research and portfolio project. It is not a medical device and must not be used for diagnosis.
 
+**Jump to:** [Results](#results) · [Architecture](#architecture) · [Quickstart](#quickstart) · [Engineering notes](#engineering-notes) · [References](#research--references)
+
+## Results at a glance
+
+| Test Macro-F1 | In-browser latency | Browser vs Python agreement | Model size | Tests |
+|:---:|:---:|:---:|:---:|:---:|
+| **0.891** (624 held-out X-rays) | **70 ms** P50 (WASM, 1 thread) | **100 %** on the live deployment | 15.3 MB FP32 · 7.7 MB FP16 | 10 pytest tests in CI |
+
 ## Highlights
 
 - **End-to-end ML system:** data → training → explainability → quantization → benchmarking → in-browser and REST deployment → CI.
@@ -22,6 +32,8 @@
 - **Leakage-safe evaluation:** a patient-level split, plus 170 patient IDs shared by the official train and test sets excluded from training. Macro-F1 is the headline metric for this 3:1 imbalanced dataset.
 - **Explainability that finds problems:** Grad-CAM shows some pneumonia predictions attend to image borders and laterality markers. That's a known shortcut in this dataset, documented [below](#explainability-grad-cam).
 - **Tested in CI and in production:** 10 pytest tests run in GitHub Actions, and a live test runs the deployed model on 100 held-out X-rays from the demo page itself.
+
+**Tech stack:** Python · PyTorch · timm · torchvision · scikit-learn · pytorch-grad-cam · ONNX · ONNX Runtime (CPU and Web/WASM) · FastAPI · Docker · GitHub Actions · Hugging Face Spaces · JavaScript
 
 ## Architecture
 
@@ -126,6 +138,12 @@ python src/bench.py --data data/xray
 uvicorn api.main:app --port 8000                # open http://localhost:8000
 ```
 
+Use the trained models without retraining: download `model_fp32.onnx` and `labels.json` from the [v1.0.0 release](https://github.com/Suryanshu24052006/OptiVision-DL/releases/tag/v1.0.0) into `models/`, then start the API or Docker image.
+
+```bash
+gh release download v1.0.0 -R Suryanshu24052006/OptiVision-DL -D models -p "model_fp32.onnx" -p "labels.json"
+```
+
 Docker:
 
 ```bash
@@ -172,6 +190,13 @@ Every script reads the architecture from the checkpoint, so `--arch` is the only
 | AMP + early stopping | Fits free Colab T4 limits: FP16 tensor cores and no wasted epochs |
 | torch-free serving image | onnxruntime, numpy and Pillow only; much smaller than an image with PyTorch |
 
+## Next steps
+
+- **Quantization-aware training** to recover INT8 accuracy (target ≥ 98 % agreement with FP32) and ship the 4.6 MB model.
+- **Reduce shortcut learning:** lung-field segmentation and cropping, plus augmentation that removes borders and laterality markers, then re-check Grad-CAM energy inside the lungs.
+- **Threshold tuning** on validation to trade false positives against missed pneumonia, reported with sensitivity and specificity.
+- **External validation** on a second chest X-ray source to measure the domain shift.
+
 ## Research & References
 
 | Paper | Used for | Code |
@@ -181,6 +206,10 @@ Every script reads the architecture from the checkpoint, so `--arch` is the only
 | B. Jacob et al. *Quantization and Training of Neural Networks for Efficient Integer-Arithmetic-Only Inference.* CVPR 2018. [arXiv:1712.05877](https://arxiv.org/abs/1712.05877) | Affine mapping `real = scale × (q − zero_point)`: int8 weights and uint8 activations give about 4× smaller models with integer kernels | [`src/export_onnx.py`](src/export_onnx.py) |
 | T.-Y. Lin et al. *Focal Loss for Dense Object Detection.* ICCV 2017. [arXiv:1708.02002](https://arxiv.org/abs/1708.02002) | Down-weights easy majority-class examples | [`src/train.py`](src/train.py) `FocalLoss` |
 | D. S. Kermany et al. *Identifying Medical Diagnoses and Treatable Diseases by Image-Based Deep Learning.* Cell 2018. [doi:10.1016/j.cell.2018.02.010](https://doi.org/10.1016/j.cell.2018.02.010) | Chest X-ray dataset (CC BY 4.0) | [`src/fetch_xray.py`](src/fetch_xray.py) |
+
+## License
+
+Code: [MIT](LICENSE). Dataset: Kermany et al. (2018), CC BY 4.0. The sample X-rays in the demo are from that dataset.
 
 ## Repository layout
 

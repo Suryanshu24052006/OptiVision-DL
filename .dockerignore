@@ -1,6 +1,7 @@
 data/
 results/
 models/*.pt
-models/model_fp*.onnx
+models/model_fp16.onnx
+models/model_int8.onnx
 .venv/
 **/__pycache__

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>OptiVision-DL · In-browser chest X-ray AI</title>
-<meta name="description" content="EfficientNet-B0 pneumonia classifier quantized to INT8 and running fully in your browser with ONNX Runtime Web.">
+<meta name="description" content="EfficientNet-B0 pneumonia classifier running fully in your browser with ONNX Runtime Web.">
 <style>
   :root{
     --bg:#0b1020; --bg2:#0f1630; --panel:#121a36; --panel2:#17214a; --line:#243063; --fg:#e8ecf8; --muted:#97a2c6;
@@ -95,9 +95,9 @@
   <header class="hero">
     <span class="eyebrow">Edge AI · Medical imaging</span>
     <h1>Chest X-ray pneumonia detection, <span class="grad">running in your browser</span></h1>
-    <p class="lead">An EfficientNet-B0 classifier quantized to INT8 with ONNX. No server is involved: your image never leaves this device.</p>
+    <p class="lead">An EfficientNet-B0 classifier exported to ONNX and run with ONNX Runtime Web. No server is involved: your image never leaves this device.</p>
     <div class="stats">
-      <div class="stat"><b>4.6 MB</b><span>INT8 model (3.4× smaller)</span></div>
+      <div class="stat"><b id="statMB">–</b><span id="statMBsub">ONNX model</span></div>
       <div class="stat"><b id="statLatency">~100 ms</b><span>inference in the browser</span></div>
       <div class="stat"><b>0 bytes</b><span>uploaded to any server</span></div>
     </div>
@@ -134,7 +134,7 @@
     <div class="steps">
       <div class="step"><div class="n">01</div><h3>Decode locally</h3><p>The image is read in your browser. Nothing is uploaded.</p></div>
       <div class="step"><div class="n">02</div><h3>Pillow-exact resize</h3><p>A 224×224 antialiased bilinear resize, ported from Pillow so inputs match training pixel for pixel.</p></div>
-      <div class="step"><div class="n">03</div><h3>INT8 EfficientNet-B0</h3><p>A static-quantized ONNX model (per-channel QDQ) runs on WebAssembly.</p></div>
+      <div class="step"><div class="n">03</div><h3>EfficientNet-B0 on WASM</h3><p id="stepModel">The ONNX model runs on WebAssembly via ONNX Runtime Web.</p></div>
       <div class="step"><div class="n">04</div><h3>Softmax → verdict</h3><p>Class probabilities for NORMAL vs PNEUMONIA.</p></div>
     </div>
   </section>
@@ -245,7 +245,7 @@ async function show(src, thumb) {
   $("probs").innerHTML = classes.map((c, i) => `<div class="prow"><span>${c}</span><b>${(r.probs[i] * 100).toFixed(1)}%</b></div>
     <div class="track"><div class="fill ${short(c)}" data-w="${r.probs[i] * 100}"></div></div>`).join("");
   requestAnimationFrame(() => document.querySelectorAll(".fill").forEach(f => f.style.width = f.dataset.w + "%"));
-  $("meta").innerHTML = `<span>Inference <b>${r.ms.toFixed(0)} ms</b></span><span>Model <b>INT8 · WASM</b></span><span>Input <b>${img.naturalWidth}×${img.naturalHeight}</b></span>`;
+  $("meta").innerHTML = `<span>Inference <b>${r.ms.toFixed(0)} ms</b></span><span>Model <b>${window.modelInfo.precision} · WASM</b></span><span>Input <b>${img.naturalWidth}×${img.naturalHeight}</b></span>`;
 }
 
 function pct(v, q) { const s = [...v].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(q / 100 * s.length))]; }
@@ -287,7 +287,11 @@ async function runTestSafe() {
 (async () => {
   try {
     [classes, manifest] = await Promise.all([fetch("labels.json").then(r => r.json()), fetch("samples/manifest.json").then(r => r.json())]);
-    session = await ort.InferenceSession.create("model_int8.onnx", { executionProviders: ["wasm"] });
+    session = await ort.InferenceSession.create("model.onnx", { executionProviders: ["wasm"] });
+    const mi = manifest.model || { precision: "INT8", mb: 4.6 };
+    $("statMB").textContent = mi.mb + " MB"; $("statMBsub").textContent = mi.precision + " ONNX model";
+    $("stepModel").textContent = `The ${mi.precision} ONNX model (${mi.mb} MB) runs on WebAssembly via ONNX Runtime Web.`;
+    window.modelInfo = mi;
     $("placeholder").textContent = "Model ready. Pick a sample or drop an X-ray.";
     $("ntest").textContent = manifest.test.length;
     manifest.showcase.forEach(s => {

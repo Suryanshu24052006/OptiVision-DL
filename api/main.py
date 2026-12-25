@@ -1,4 +1,4 @@
-"""FastAPI inference on the INT8 ONNX model. Needs only onnxruntime + Pillow + numpy (no torch).
+"""FastAPI inference on an ONNX model (FP32 by default). Needs only onnxruntime + Pillow + numpy (no torch).
 
 uvicorn api.main:app --port 8000
 curl -F "file=@sample.png" localhost:8000/predict
@@ -14,7 +14,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse
 from PIL import Image
 
-MODEL = os.getenv("MODEL_PATH", "models/model_int8.onnx")
+MODEL = os.getenv("MODEL_PATH", "models/model_fp32.onnx")
 LABELS = os.getenv("LABELS_PATH", "models/labels.json")
 IMG, MAX_BYTES = 224, 10 * 2**20
 MEAN = np.array([0.485, 0.456, 0.406], np.float32)
@@ -37,7 +37,7 @@ body{font:16px/1.5 system-ui,sans-serif;max-width:640px;margin:40px auto;padding
 h1{margin-bottom:4px}.sub{color:#555;margin-top:0}#drop{border:2px dashed #999;border-radius:8px;padding:28px;text-align:center;cursor:pointer}
 img{max-width:100%;max-height:280px;margin-top:16px;border-radius:6px}.bar{background:#e5e5e5;border-radius:4px;height:10px}
 .fill{background:#2563eb;height:10px;border-radius:4px}.row{margin:8px 0}.note{font-size:13px;color:#666;margin-top:28px}</style></head>
-<body><h1>OptiVision-DL</h1><p class="sub">Pneumonia vs. normal chest X-ray · EfficientNet-B0 · ONNX INT8 on CPU</p>
+<body><h1>OptiVision-DL</h1><p class="sub">Pneumonia vs. normal chest X-ray · EfficientNet-B0 · ONNX Runtime on CPU</p>
 <label id="drop">Click to choose a chest X-ray (PNG/JPEG)<input id="f" type="file" accept="image/*" hidden></label>
 <div id="out"></div><p class="note">Research demo, not a medical device. API docs: <a href="/docs">/docs</a></p>
 <script>

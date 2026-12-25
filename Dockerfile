@@ -1,11 +1,11 @@
-# CPU inference image: INT8 ONNX + FastAPI, no PyTorch (~300 MB vs ~2 GB with torch)
+# CPU inference image: ONNX Runtime + FastAPI, no PyTorch
 FROM python:3.11-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY requirements-api.txt .
 RUN pip install --no-cache-dir -r requirements-api.txt && useradd --create-home app
 COPY api/ api/
-COPY models/model_int8.onnx models/labels.json models/
+COPY models/model_fp32.onnx models/labels.json models/
 USER app
 EXPOSE 8000
 HEALTHCHECK CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"

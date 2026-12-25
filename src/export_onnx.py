@@ -47,6 +47,8 @@ def main():
     p.add_argument("--ckpt", default="models/best.pt"); p.add_argument("--data", required=True)
     p.add_argument("--out", default="models"); p.add_argument("--calib", type=int, default=256)
     p.add_argument("--calib-method", choices=["percentile", "minmax", "entropy"], default="percentile")
+    p.add_argument("--quant-ops", choices=["all", "conv"], default="all",
+                   help="conv: quantize only Conv/Gemm weights and inputs; SE gates, residual adds and conv outputs stay FP32")
     a = p.parse_args()
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
     model, classes = load_checkpoint(a.ckpt)
@@ -61,7 +63,10 @@ def main():
     def quantize(method: str) -> None:
         quantize_static(str(pre), str(int8), Calib(eval_dataset(a.data, "train"), a.calib),
                         quant_format=QuantFormat.QDQ, per_channel=True, calibrate_method=methods[method],
-                        activation_type=QuantType.QUInt8, weight_type=QuantType.QInt8)
+                        activation_type=QuantType.QUInt8, weight_type=QuantType.QInt8,
+                        **({"op_types_to_quantize": ["Conv", "Gemm"],
+                            "extra_options": {"OpTypesToExcludeOutputQuantization": ["Conv", "Gemm"]}}
+                           if a.quant_ops == "conv" else {}))
 
     try:
         quantize(a.calib_method)

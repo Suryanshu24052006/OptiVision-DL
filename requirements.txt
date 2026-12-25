@@ -7,6 +7,8 @@ onnx>=1.16
 onnxruntime>=1.18        # or onnxruntime-gpu for --provider cuda
 scikit-learn>=1.3
 pyarrow>=14          # src/fetch_xray.py
+requests             # scripts/live_test.py
+huggingface_hub      # scripts/deploy_hf.py
 numpy
 pillow
 -r requirements-api.txt

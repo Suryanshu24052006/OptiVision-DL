@@ -19,7 +19,9 @@ BASE = "https://huggingface.co/datasets/hf-vision/chest-xray-pneumonia/resolve/m
 SHARDS = {"train": [f"train-{i:05d}-of-00007.parquet" for i in range(7)],
           "validation": ["validation-00000-of-00001.parquet"], "test": ["test-00000-of-00001.parquet"]}
 CLASSES = ["NORMAL", "PNEUMONIA"]
-PATIENT = re.compile(r"person\d+|IM-\d+")  # pneumonia: person123_bacteria_4.jpeg, normal: IM-0115-0001.jpeg
+# pneumonia: person123_bacteria_4.jpeg; normal: IM-0115-0001.jpeg and NORMAL2-IM-0115-0001.jpeg
+# (NORMAL2-IM-N and IM-N are separate numbering batches, so they are separate patient namespaces)
+PATIENT = re.compile(r"NORMAL2-IM-\d+|IM-\d+|person\d+")
 
 
 def rows(split: str, cache: Path):
@@ -57,7 +59,7 @@ def main():
         for r in rows(split, cache):
             pool[(r["label"], patient(r["image"]["path"]))].append(r)
     overlap = {k for k in pool if k[1] in test_patients}
-    print(f"patients in both train pool and official test: {len(overlap)} (dropped from train/val)")
+    print(f"patient IDs in both train pool and official test: {len(overlap)} (dropped from train/val to rule out leakage)")
 
     rng = random.Random(a.seed)
     for label in (0, 1):

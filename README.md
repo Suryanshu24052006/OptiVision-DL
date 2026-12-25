@@ -5,17 +5,21 @@
 ![PyTorch](https://img.shields.io/badge/PyTorch-2.x-ee4c2c)
 ![ONNX Runtime](https://img.shields.io/badge/ONNX%20Runtime-INT8-005ced)
 
-**Chest X-ray pneumonia classifier, built for edge deployment.** EfficientNet-B0 is fine-tuned with mixed precision, checked with Grad-CAM, compressed about 3.4× with ONNX INT8 quantization at no accuracy cost, and served as a CPU-only FastAPI service in Docker.
+**Chest X-ray pneumonia classifier, built for edge deployment.** EfficientNet-B0 is fine-tuned with mixed precision, checked with Grad-CAM, and compressed 3.4× with ONNX INT8 quantization. It runs **entirely in the browser** (ONNX Runtime Web) and as a CPU-only FastAPI service in Docker.
+
+### ▶ [Live demo](https://suryanshu1000-optivision-dl.static.hf.space): runs in your browser, no server, images never leave your device
+
+[![OptiVision-DL live demo](docs/demo_hero.jpg)](https://suryanshu1000-optivision-dl.static.hf.space)
 
 > Research and portfolio project. It is not a medical device and must not be used for diagnosis.
 
 ## Highlights
 
-- **End-to-end ML system:** data → training → explainability → quantization → benchmarking → REST API → container → CI.
-- **Edge optimization that holds accuracy:** the INT8 model is **4.6 MB vs 15.3 MB** FP32 and matches FP32 top-1 on 100 % of validation images. Plain min-max calibration managed only 65 %; switching to percentile calibration fixed it (see [Engineering notes](#engineering-notes)).
-- **Leakage-safe evaluation:** a patient-level split, so no patient appears in both train and test, and Macro-F1 as the headline metric for a 3:1 imbalanced dataset.
-- **Explainability:** Grad-CAM overlays plus a quantitative "CAM energy inside the annotated region" score.
-- **Tested:** 10 pytest tests run in GitHub Actions. They cover splitting, the loss, ONNX parity, the API preprocessing matching training, and error handling.
+- **End-to-end ML system:** data → training → explainability → quantization → benchmarking → in-browser and REST deployment → CI.
+- **Edge deployment:** a 4.6 MB INT8 model (15.3 MB in FP32) classifies an X-ray in **~115 ms in the browser** on WebAssembly. Preprocessing is ported from Pillow so browser inputs match training pixel for pixel.
+- **Leakage-safe evaluation:** a patient-level split, plus 170 patient IDs shared by the official train and test sets excluded from training. Macro-F1 is the headline metric for this 3:1 imbalanced dataset.
+- **Explainability that finds problems:** Grad-CAM shows some pneumonia predictions attend to image borders and laterality markers. That's a known shortcut in this dataset, documented [below](#explainability-grad-cam).
+- **Tested in CI and in production:** 10 pytest tests run in GitHub Actions, and a live test runs the deployed model on 100 held-out X-rays from the demo page itself.
 
 ## Architecture
 
@@ -30,6 +34,7 @@ flowchart LR
     F --> H[ONNX INT8<br/>percentile calibration]
     C & F & G & H --> I[bench.py<br/>Macro-F1 · MB · P50/P95]
     H --> J[FastAPI + Docker<br/>CPU inference]
+    H --> K[Browser demo<br/>ONNX Runtime Web]
 ```
 
 | Stage | File | What it does |
@@ -39,39 +44,66 @@ flowchart LR
 | Explain | [`src/explain.py`](src/explain.py) | Grad-CAM overlays; with masks, the share of CAM energy inside the true region |
 | Optimize | [`src/export_onnx.py`](src/export_onnx.py) | ONNX FP32 → FP16 and static INT8 (QDQ, per-channel), with a parity check on real images |
 | Benchmark | [`src/bench.py`](src/bench.py) | Macro-F1, file size, and P50/P95 latency at batch 1 with fixed threads |
-| Serve | [`api/main.py`](api/main.py), [`Dockerfile`](Dockerfile) | Upload page at `/`, `POST /predict`, `GET /health`; torch-free image |
+| Serve (browser) | [`web/index.html`](web/index.html), [`scripts/deploy_hf.py`](scripts/deploy_hf.py) | ONNX Runtime Web demo with a built-in live test, deployed to a Hugging Face static Space |
+| Serve (API) | [`api/main.py`](api/main.py), [`Dockerfile`](Dockerfile) | Upload page at `/`, `POST /predict`, `GET /health`; torch-free image |
 | Quality | [`tests/`](tests), [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | pytest suite on every push |
 
 ## Results
 
-### Pipeline verification
+### Live deployment test
 
-This run checks that every stage works and that quantization keeps accuracy. It uses a synthetic defect dataset (480 images, 1:3 imbalance), 8 CPU epochs, and an x86 CPU with 4 threads at batch 1.
+Run on the deployed page ([Live test section](https://suryanshu1000-optivision-dl.static.hf.space/#test)) with 100 random held-out test X-rays (seed 0) at full resolution, in Chrome with single-threaded WASM. Full report: [`results/live_test.md`](results/live_test.md).
 
-| Model | Macro-F1 | Size (MB) | P50 (ms) | P95 (ms) |
-|---|---|---|---|---|
-| PyTorch FP32 | 0.982 | 15.56 | 23.50 | 30.97 |
-| ONNX FP32 | 0.982 | 15.27 | 7.98 | 9.61 |
-| ONNX FP16 | 0.964 | 7.68 | 7.78 | 9.27 |
-| **ONNX INT8** | **0.982** | **4.59** | 10.01 | 12.55 |
+| Prediction | Live test |
+|---|---|
+| ![Prediction on a held-out pneumonia X-ray](docs/demo_prediction.jpg) | ![Live test on the deployed demo](docs/demo_live_test.jpg) |
 
-Larger backbones, same run:
+| Macro-F1 | Accuracy | Latency P50 / P95 | Agreement with Python ONNX Runtime |
+|---|---|---|---|
+| 0.767 | 77.0 % | 115 / 137 ms | 92 % |
 
-| Backbone | FP32 Macro-F1 | FP32 MB | INT8 Macro-F1 | INT8 MB | INT8 P50 (ms) |
-|---|---|---|---|---|---|
-| EfficientNet-B0 | 0.982 | 15.3 | 0.982 | 4.6 | 10.0 |
-| EfficientNet-B3 | 1.000 | 40.7 | 0.982 | 11.7 | 17.3 |
-| EfficientNetV2-S | 1.000 | 76.9 | 1.000 | 21.7 | 14.4 |
+These numbers are from an **early checkpoint** (epoch 1, val Macro-F1 0.765) deployed to check the whole path end to end. Training has since reached val Macro-F1 0.975; the final model and its numbers will replace these.
+
+Live testing found and fixed three deployment bugs:
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Test hung on the first image | The CDN serves images from another origin, so reading their pixels from a canvas raised a SecurityError | Load images through `fetch()` as blobs |
+| Only 86 % agreement with Python | The browser's canvas resize is not Pillow's antialiased bilinear filter | Ported Pillow's resampler to JS; checked within ±1 gray level of Pillow in Node |
+| One failed request aborted the run | Transient CDN errors on redirected files | Retries with exponential backoff |
+
+### Chest X-ray: precision formats (official test set, 624 images)
+
+| Model (epoch-1 checkpoint) | Test Macro-F1 | Size (MB) | Top-1 agreement with FP32 |
+|---|---|---|---|
+| ONNX FP32 | 0.801 | 15.27 | (reference) |
+| ONNX FP16 | 0.802 | 7.68 | 99.8 % |
+| ONNX INT8 (percentile calibration) | 0.774 | 4.59 | 81.4 % |
+
+**Open issue: INT8 accuracy on real X-rays.** Post-training INT8 holds accuracy on the synthetic set (below) but changes about 1 in 5 predictions on real X-rays. The remaining 8 % browser-vs-Python disagreement comes from the same cause: the browser and desktop INT8 kernels round differently, and both are far from FP32. Calibration settings are being compared on the validation set (keeping test untouched), with quantization-aware training (Jacob et al.) as the fallback. The export script now warns whenever INT8 agrees with FP32 on fewer than 98 % of validation images.
+
+### Explainability (Grad-CAM)
+
+![Grad-CAM examples](docs/gradcam_examples.jpg)
+
+The NORMAL examples attend broadly to the lung fields. Several PNEUMONIA examples attend to **image borders, shoulders, and the region around the "R" laterality marker** instead of lung opacities. This shortcut is documented for this pediatric dataset: the pneumonia and normal images differ in acquisition details. High test accuracy alone would hide it, and it's why Grad-CAM is part of the pipeline. Mitigations to try include lung-field cropping or masking, and border and marker augmentation.
+
+### Pipeline verification (synthetic data)
+
+A synthetic defect dataset (480 images, 1:3 imbalance, 8 CPU epochs) checks that every stage runs for every backbone. Measured on an x86 CPU with 4 threads at batch 1.
+
+| Backbone | FP32 Macro-F1 | FP32 MB | INT8 Macro-F1 | INT8 MB | ONNX FP32 P50 (ms) | INT8 P50 (ms) |
+|---|---|---|---|---|---|---|
+| EfficientNet-B0 | 0.982 | 15.3 | 0.982 | 4.6 | 8.0 | 10.0 |
+| EfficientNet-B3 | 1.000 | 40.7 | 0.982 | 11.7 | 16.0 | 17.3 |
+| EfficientNetV2-S | 1.000 | 76.9 | 1.000 | 21.7 | 26.8 | 14.4 |
+| ConvNeXt-T | 1.000 | 106.2 | 1.000 | 27.2 | 37.2 | 24.3 |
 
 What the numbers show:
-- **Runtime:** ONNX Runtime alone makes FP32 inference about 3× faster than eager PyTorch.
-- **INT8 size:** INT8 cuts size about 3.4× (about 3.5× for the larger backbones).
-- **INT8 latency:** INT8 speeds up the larger V2-S, but not B0 on this CPU. B0's depthwise convolutions are already cheap, and the gain depends on the CPU's INT8 support (VNNI).
-- **FP16:** FP16 halves size, but it only speeds things up on a GPU.
-
-### Chest X-ray (Kermany et al., 2018)
-
-*Real-data results are being added: training on the full 5,856-image dataset is in progress.*
+- **Runtime:** ONNX Runtime makes FP32 about 3× faster than eager PyTorch for B0 (8.0 vs 23.5 ms).
+- **INT8 size:** INT8 cuts size 3.4–3.9×.
+- **INT8 latency:** INT8 speeds up the larger models (V2-S, ConvNeXt-T) but not B0, whose depthwise convolutions are already cheap.
+- **Calibration:** plain min-max calibration managed only 65 % INT8 agreement here; percentile calibration restored 100 %.
 
 ## Quickstart
 
@@ -126,8 +158,8 @@ Every script reads the architecture from the checkpoint, so `--arch` is the only
 | Patient-level split | The dataset has several images per patient. A random split leaks patients across splits and inflates scores |
 | No horizontal flip | Chest X-rays have laterality: the heart is on the left |
 | Eval transform = plain resize | The API reproduces it exactly with PIL; a test checks they agree within 1e-5 |
-| **Percentile INT8 calibration** | Min-max calibration let rare activation outliers stretch the INT8 range: top-1 agreement with FP32 fell to 65 % and Macro-F1 from 0.98 to 0.64. Clipping at the 99.999th percentile restored 100 %. If percentile fails on a constant tensor, export falls back to min-max |
-| Parity check on real images | On random noise, even FP32 ONNX looked wrong, because noise is far outside the training distribution |
+| **Percentile INT8 calibration** | On the synthetic set, min-max calibration let rare activation outliers stretch the INT8 range: agreement with FP32 fell to 65 %, and clipping at the 99.999th percentile restored 100 %. Real X-rays are harder: see the open issue under Results. If percentile fails on a constant tensor, export falls back to min-max |
+| Parity check on a random real sample | Noise inputs made even FP32 look wrong, and the first N files of a class-sorted folder (all one class) made INT8 look perfect. The check now uses 256 random val images from both classes |
 | AMP + early stopping | Fits free Colab T4 limits: FP16 tensor cores and no wasted epochs |
 | torch-free serving image | onnxruntime, numpy and Pillow only; much smaller than an image with PyTorch |
 
@@ -146,7 +178,10 @@ Every script reads the architecture from the checkpoint, so `--arch` is the only
 ```
 OptiVision-DL/
 ├── src/            fetch_xray · data · common · train · explain · export_onnx · bench
+├── web/            in-browser demo (ONNX Runtime Web, live test)
+├── scripts/        deploy_hf.py (Hugging Face Space) · live_test.py (API endpoint test)
 ├── api/            FastAPI service (upload page, /predict, /health)
+├── docs/           screenshots and figures
 ├── tests/          pytest suite (data, loss, export parity, API)
 ├── data/           dataset notes (images are not committed)
 ├── models/         checkpoints and ONNX files (not committed)

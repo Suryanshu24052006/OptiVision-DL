@@ -71,8 +71,11 @@ def main():
     pre.unlink(missing_ok=True)
     (out / "labels.json").write_text(json.dumps(classes))
 
-    val = eval_dataset(a.data, "val")  # parity on real images: random noise is off-distribution and misleading
-    x = torch.stack([val[i][0] for i in range(min(64, len(val)))])
+    # Parity on a random sample of real val images (both classes): noise inputs, or the first N files of a
+    # class-sorted folder, give misleadingly perfect agreement.
+    val = eval_dataset(a.data, "val")
+    idx = np.random.default_rng(0).permutation(len(val))[:256]
+    x = torch.stack([val[int(i)][0] for i in idx])
     with torch.no_grad():
         ref = model(x).numpy()
     for path in (fp32, fp16, int8):
@@ -80,6 +83,9 @@ def main():
         agree = (y.argmax(1) == ref.argmax(1)).mean()
         print(f"{path.name:16s} {path.stat().st_size / 2**20:6.2f} MB | top-1 agreement with torch {agree:6.1%} "
               f"| max|dlogit| {np.abs(y - ref).max():.4f}")
+        if path == int8 and agree < 0.98:
+            print(f"WARNING: INT8 agrees with FP32 on only {agree:.1%} of val images; try --calib-method minmax/entropy, "
+                  "more --calib images, or quantization-aware training before shipping INT8.")
 
 
 if __name__ == "__main__":

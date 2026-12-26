@@ -37,6 +37,10 @@
 
 ## Architecture
 
+[![Animated 3D diagram of how OptiVision-DL works](docs/how-it-works-3d.webp)](https://suryanshu24052006.github.io/Suryanshu24052006/#optivision)
+
+<sub>Click the diagram to rotate it in 3D.</sub>
+
 ```mermaid
 flowchart LR
     A[Chest X-rays<br/>patient-level split] --> B[train.py<br/>EfficientNet-B0 · AMP<br/>focal loss · early stop]
